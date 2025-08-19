@@ -33,8 +33,8 @@ namespace CommunityNewsApp
         Weather,
         Sports,
         Community,
-        Technology,
-        Health
+        Technology
+        
     }
 
     // Exceptions
@@ -48,6 +48,32 @@ namespace CommunityNewsApp
         public HateSpeechDetectedException() : base("Content contains prohibited hate speech") { }
     }
 
+   
+
+    // ErrorHandling
+    public static class ErrorHandling
+    {
+        public class EnumHandler
+        {
+            public class InvalidCategoryException : Exception
+            {
+                public InvalidCategoryException(int value)
+                    : base($"Category {value} does not exist. Please select a category from 0-{Enum.GetValues(typeof(NewsCategory)).Length - 1}")
+                {
+                }
+            }
+            public virtual void ProcesEnumValue(int inputValue)
+            {
+                if (!Enum.IsDefined(typeof(NewsCategory), inputValue))
+                {
+                    throw new InvalidCategoryException(inputValue);
+                }
+
+                NewsCategory category = (NewsCategory)inputValue;
+                Console.WriteLine($"Processing documents in category: {category}"); 
+            }
+        }
+    }
     // Base News Item
     public abstract class NewsItemBase : INewsItem, IModeratable
     {
@@ -80,7 +106,7 @@ namespace CommunityNewsApp
 
         protected virtual bool ContainsHateSpeech()
         {
-            var prohibitedTerms = new List<string> { "hate", "violence", "discrimination" };
+            var prohibitedTerms = new List<string> { "hate", "violence", "discrimination","die", "kill", "euthanise", "jews", "nigger", "hitler", "nazi",  };
             return prohibitedTerms.Any(term => Content.ToLower().Contains(term));
         }
 
@@ -90,6 +116,13 @@ namespace CommunityNewsApp
         }
 
         public void IncrementViewCount() => ViewCount++;
+
+        public event ContentFlaggedEventHandler? ContentFlagged;
+
+        protected virtual void OnContentFlagged(string reason)
+        {
+            ContentFlagged?.Invoke(this, new ContentFlaggedEventArgs(this, reason));
+        }
     }
 
     // Concrete News Item
@@ -111,6 +144,12 @@ namespace CommunityNewsApp
             base.ValidateContent();
             if (string.IsNullOrWhiteSpace(Location))
                 throw new InvalidContentException("Community news must have a location");
+
+            if (ContainsHateSpeech())
+            {
+                OnContentFlagged("Hate speech detected");
+                throw new HateSpeechDetectedException();
+            }
         }
     }
 
@@ -139,7 +178,7 @@ namespace CommunityNewsApp
         private readonly List<INewsItem> _newsItems = new List<INewsItem>();
         private readonly ContentModerator _moderator = new ContentModerator();
 
-        public event Action<INewsItem> NewsPublished;
+        public event Action<INewsItem>? NewsPublished;
 
         public void AddNewsItem(INewsItem newsItem)
         {
@@ -179,7 +218,8 @@ namespace CommunityNewsApp
 
         public static string HashPassword(string password)
         {
-            using var deriveBytes = new Rfc2898DeriveBytes(password, 16, 10000);
+            // Use SHA256 as the hash algorithm for PBKDF2
+            using var deriveBytes = new Rfc2898DeriveBytes(password, 16, 10000, HashAlgorithmName.SHA256);
             byte[] hash = deriveBytes.GetBytes(20);
             byte[] salt = deriveBytes.Salt;
             return $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
@@ -191,18 +231,52 @@ namespace CommunityNewsApp
             var salt = Convert.FromBase64String(parts[0]);
             var hash = Convert.FromBase64String(parts[1]);
 
-            using var deriveBytes = new Rfc2898DeriveBytes(enteredPassword, salt, 10000);
+            // Use SHA256 as the hash algorithm for PBKDF2
+            using var deriveBytes = new Rfc2898DeriveBytes(enteredPassword, salt, 10000, HashAlgorithmName.SHA256);
             byte[] testHash = deriveBytes.GetBytes(20);
 
             return testHash.SequenceEqual(hash);
         }
     }
+    // Delegates
+    public delegate void NewsPublishedEventHandler(object sender, NewsEventArgs e);
+    public delegate void ContentFlaggedEventHandler(object sender, ContentFlaggedEventArgs e);
+
+    // Event Argument Classes
+
+    public delegate void NewsSelectedEventHandler(object sender, NewsSelectedEventArgs e);
+
+    public class NewsSelectedEventArgs : EventArgs
+    {
+        public INewsItem SelectedNews { get; }
+        public NewsSelectedEventArgs(INewsItem newsItem) => SelectedNews = newsItem;
+    }
+
+    public class NewsEventArgs : EventArgs
+    {
+        public INewsItem NewsItem { get; }
+        public NewsEventArgs(INewsItem item) => NewsItem = item;
+    }
+
+    public class ContentFlaggedEventArgs : EventArgs
+    {
+        public INewsItem FlaggedItem { get; }
+        public string Reason { get; }
+        public ContentFlaggedEventArgs(INewsItem item, string reason)
+        {
+            FlaggedItem = item;
+            Reason = reason;
+        }
+    }
+
+   
 
     // Main Application
     class Program
     {
         static NewsManager newsManager = new NewsManager();
         static Dictionary<string, string> userDatabase = new Dictionary<string, string>(); // username:hashedPassword
+        static event NewsSelectedEventHandler? SelectedNews;
 
         static void Main(string[] args)
         {
@@ -242,35 +316,122 @@ namespace CommunityNewsApp
                 Console.WriteLine($"{i + 1}. {categories.GetValue(i)}");
             }
 
-            if (int.TryParse(Console.ReadLine(), out int choice) && choice > 0 && choice <= categories.Length)
+            try
             {
+                if (!int.TryParse(Console.ReadLine(), out int choice))
+                {
+                    throw new ErrorHandling.EnumHandler.InvalidCategoryException(-1);
+                }
+
+                var handler = new ErrorHandling.EnumHandler();
+                handler.ProcesEnumValue(choice - 1);
+
                 var selectedCategory = (NewsCategory)(choice - 1);
                 var news = newsManager.GetApprovedNews(selectedCategory);
 
-                Console.WriteLine($"\n--- {selectedCategory} News ---");
-                foreach (var item in news)
+                if (news.Count == 0)
                 {
-                    Console.WriteLine($"\n{item.Title} (by {item.Author})");
-                    Console.WriteLine($"Published: {item.PublishDate}");
-                    Console.WriteLine(new string('-', 40));
+                    Console.WriteLine($"\nNo news available in {selectedCategory} category.");
+                    Console.WriteLine("Press any key to continue...");
+                    Console.ReadKey();
+                    return;
+                }
+
+                // Display articles with numbers
+                Console.WriteLine($"\n--- {selectedCategory} News ---");
+                for (int i = 0; i < news.Count; i++)
+                {
+                    Console.WriteLine($"{i + 1}. {news[i].Title} (by {news[i].Author})");
+                    Console.WriteLine($"   Published: {news[i].PublishDate:g}");
+                    Console.WriteLine();
+                }
+
+                // Let user select specific article
+                Console.WriteLine("Select article to read (0 to go back):");
+                if (int.TryParse(Console.ReadLine(), out int articleChoice))
+                {
+                    if (articleChoice == 0) return;
+
+                    if (articleChoice > 0 && articleChoice <= news.Count)
+                    {
+                        var selectedNews = news[articleChoice - 1];
+                        OnNewsSelected(selectedNews); // Trigger event
+                        DisplayNewsContent(selectedNews);
+                    }
+                    else
+                    {
+                        Console.WriteLine("Invalid article selection.");
+                    }
                 }
             }
+            catch (ErrorHandling.EnumHandler.InvalidCategoryException ex)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"\nError: {ex.Message}");
+                Console.ResetColor();
+            }
+
             Console.WriteLine("\nPress any key to continue...");
             Console.ReadKey();
         }
 
-        static void SubmitNews()
+        // Event trigger method
+        static void OnNewsSelected(INewsItem newsItem)
+        {
+            SelectedNews?.Invoke(null, new NewsSelectedEventArgs(newsItem));
+        }
+
+        // Display full article content
+        static void DisplayNewsContent(INewsItem newsItem)
+        {
+            Console.Clear();
+            Console.WriteLine(new string('=', 60));
+            Console.WriteLine($"TITLE: {newsItem.Title}");
+            Console.WriteLine(new string('=', 60));
+            Console.WriteLine($"Author: {newsItem.Author}");
+            Console.WriteLine($"Published: {newsItem.PublishDate:g}");
+            Console.WriteLine($"Category: {newsItem.Category}");
+            Console.WriteLine(new string('-', 60));
+            Console.WriteLine("\nCONTENT:");
+            Console.WriteLine(newsItem.Content);
+            Console.WriteLine(new string('-', 60));
+            Console.WriteLine("\nPress any key to return to menu...");
+            Console.ReadKey();
+        }
+
+
+
+
+        private static void SubmitNews()
         {
             Console.WriteLine("\nEnter your username:");
-            string author = Console.ReadLine();
+            string? author = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(author))
+            {
+                Console.WriteLine("Username cannot be empty.");
+                Thread.Sleep(1500);
+                return;
+            }
 
             Console.WriteLine("Enter title:");
-            string title = Console.ReadLine();
+            string? title = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                Console.WriteLine("Title cannot be empty.");
+                Thread.Sleep(1500);
+                return;
+            }
 
             Console.WriteLine("Enter content:");
-            string content = Console.ReadLine();
+            string? content = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                Console.WriteLine("Content cannot be empty.");
+                Thread.Sleep(1500);
+                return;
+            }
 
-            Console.WriteLine("Select category (1-6):");
+            Console.WriteLine("Select category (1-5):");
             var categories = Enum.GetValues(typeof(NewsCategory));
             for (int i = 0; i < categories.Length; i++)
             {
@@ -285,7 +446,7 @@ namespace CommunityNewsApp
                     content,
                     author,
                     (NewsCategory)(categoryChoice - 1),
-                    "Default Location" // In full app: collect from user
+                    "Default Location"
                 );
 
                 newsManager.AddNewsItem(newsItem);
@@ -301,10 +462,22 @@ namespace CommunityNewsApp
         static void RegisterUser()
         {
             Console.WriteLine("\nEnter new username:");
-            string username = Console.ReadLine();
+            string? username = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                Console.WriteLine("Username cannot be empty.");
+                Thread.Sleep(1500);
+                return;
+            }
 
             Console.WriteLine("Enter password:");
-            string password = Console.ReadLine();
+            string? password = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(password))
+            {
+                Console.WriteLine("Password cannot be empty.");
+                Thread.Sleep(1500);
+                return;
+            }
 
             if (!userDatabase.ContainsKey(username))
             {
@@ -320,21 +493,50 @@ namespace CommunityNewsApp
 
         static void InitializeSampleData()
         {
-            // Pre-populate with some approved news
-            var sampleNews = new CommunityNewsItem(
-                "Community Garden Opening",
-                "The new downtown garden opens Saturday with free workshops.",
-                "admin",
-                NewsCategory.Community,
-                "Downtown"
-            )
-            { IsApproved = true };
+            
+            var sampleNews = new List<INewsItem>
+    {
+        new CommunityNewsItem(
+            "Community Women's Month event",
+            "To celebrate Women's Month we will be hosting a Ladies brunch on the 23rd of August from 10AM-12PM at the Botanical Garden.There will be guests speakers and an open cocktail bar ",
+            "admin",
+            NewsCategory.Community,
+            "Pretoria"
+        ) { IsApproved = true },
 
-            newsManager.GetType().GetField("_newsItems", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                ?.SetValue(newsManager, new List<INewsItem> { sampleNews });
+        new CommunityNewsItem(
+            "Heat Front",
+            "There will be a heat front for the rest of the week, average temperature's of 25-28 degrees Celcius",
+            "weatherbot",
+            NewsCategory.Weather,
+            "Gauteng"
+        ) { IsApproved = true },
+
+        new CommunityNewsItem(
+            "Upset at Old Trafford",
+            "Arsenal secure 3 points against Manchester United after a hard fought bout between both teams. United fans upset at the decision making of the referee and VAR..",
+            "Jamie Carragher",
+            NewsCategory.Sports,
+            "International"
+        ) { IsApproved = true },
+
+        new CommunityNewsItem(
+            "Tech Fair 2025",
+            "New gadgets and innovations will be showcased downtown next month.",
+            "Mr. Terrific",
+            NewsCategory.Technology,
+            "Sun Arena Pretoria "
+        ) { IsApproved = true }
+    };
+
+            // Store directly in the private _newsItems field
+            newsManager.GetType()
+                .GetField("_newsItems", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                ?.SetValue(newsManager, sampleNews);
 
             // Add test user
             userDatabase.Add("test", SecurityHelper.HashPassword("password"));
         }
+
     }
 }
