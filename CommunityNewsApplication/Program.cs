@@ -473,7 +473,7 @@ namespace CommunityNewsApp
             string? username = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(username))
             {
-                Console.WriteLine("Username cannot be empty.");
+                PrintError("Username cannot be empty.");
                 Thread.Sleep(1500);
                 return;
             }
@@ -482,7 +482,7 @@ namespace CommunityNewsApp
             string? password = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(password))
             {
-                Console.WriteLine("Password cannot be empty.");
+                PrintError("Password cannot be empty.");
                 Thread.Sleep(1500);
                 return;
             }
@@ -494,7 +494,7 @@ namespace CommunityNewsApp
             }
             else
             {
-                Console.WriteLine("Username already exists");
+                PrintError("Username already exists");
             }
             Thread.Sleep(1500);
         }
@@ -505,7 +505,7 @@ namespace CommunityNewsApp
             var sampleNews = new List<INewsItem>
     {
         new CommunityNewsItem(
-            "Community Women's Month event",
+            "Community Womens Month event",
             "To celebrate Women's Month we will be hosting a Ladies brunch on the 23rd of August from 10AM-12PM at the Botanical Garden.There will be guests speakers and an open cocktail bar ",
             "admin",
             NewsCategory.Community,
@@ -537,13 +537,13 @@ namespace CommunityNewsApp
         ) { IsApproved = true }
     };
 
-            // Store directly in the private _newsItems field
+            
             newsManager.GetType()
                 .GetField("_newsItems", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                 ?.SetValue(newsManager, sampleNews);
 
-            // Add test user
-            userDatabase.Add("test", SecurityHelper.HashPassword("password"));
+            //admin user for testing
+            userDatabase.Add("admin", SecurityHelper.HashPassword("password"));
         }
 
         static void OnUnregisteredUserAttempt(string username)
@@ -552,7 +552,7 @@ namespace CommunityNewsApp
             Thread.Sleep(2000);
         }
 
-        // Utility method to print errors in red
+       
         static void PrintError(string message)
         {
             Console.ForegroundColor = ConsoleColor.Red;
