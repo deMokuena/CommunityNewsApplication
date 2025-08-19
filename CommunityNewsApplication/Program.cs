@@ -369,9 +369,7 @@ namespace CommunityNewsApp
             }
             catch (ErrorHandling.EnumHandler.InvalidCategoryException ex)
             {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine($"\nError: {ex.Message}");
-                Console.ResetColor();
+                PrintError($"\nError: {ex.Message}");
             }
 
             Console.WriteLine("\nPress any key to continue...");
@@ -411,7 +409,7 @@ namespace CommunityNewsApp
             string? author = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(author))
             {
-                Console.WriteLine("Username cannot be empty.");
+                PrintError("Username cannot be empty.");
                 Thread.Sleep(1500);
                 return;
             }
@@ -427,7 +425,7 @@ namespace CommunityNewsApp
             string? title = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(title))
             {
-                Console.WriteLine("Title cannot be empty.");
+                PrintError("Title cannot be empty.");
                 Thread.Sleep(1500);
                 return;
             }
@@ -436,7 +434,7 @@ namespace CommunityNewsApp
             string? content = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(content))
             {
-                Console.WriteLine("Content cannot be empty.");
+                PrintError("Content cannot be empty.");
                 Thread.Sleep(1500);
                 return;
             }
@@ -464,7 +462,7 @@ namespace CommunityNewsApp
             }
             else
             {
-                Console.WriteLine("Invalid category selection");
+                PrintError("Invalid category selection");
             }
             Thread.Sleep(2000);
         }
@@ -552,6 +550,14 @@ namespace CommunityNewsApp
         {
             Console.WriteLine($"\nUser '{username}' is not registered. Please register before submitting news.");
             Thread.Sleep(2000);
+        }
+
+        // Utility method to print errors in red
+        static void PrintError(string message)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine(message);
+            Console.ResetColor();
         }
     }
 }
