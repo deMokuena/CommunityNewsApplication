@@ -255,7 +255,7 @@ namespace CommunityNewsApp
     public class NewsEventArgs : EventArgs
     {
         public INewsItem NewsItem { get; }
-        public NewsEventArgs(INewsItem item) => NewsItem = item;
+        public NewsEventArgs(INewsItem item = null!) => NewsItem = item;
     }
 
     public class ContentFlaggedEventArgs : EventArgs
@@ -277,10 +277,13 @@ namespace CommunityNewsApp
         static NewsManager newsManager = new NewsManager();
         static Dictionary<string, string> userDatabase = new Dictionary<string, string>(); // username:hashedPassword
         static event NewsSelectedEventHandler? SelectedNews;
+        public delegate void UnregisteredUserAttemptEventHandler(string username);
+        static event UnregisteredUserAttemptEventHandler? UnregisteredUserAttempt;
 
         static void Main(string[] args)
         {
             newsManager.NewsPublished += OnNewsPublished;
+            UnregisteredUserAttempt += OnUnregisteredUserAttempt;
             InitializeSampleData();
 
             while (true)
@@ -413,6 +416,13 @@ namespace CommunityNewsApp
                 return;
             }
 
+            // Registration check and event trigger
+            if (!userDatabase.ContainsKey(author))
+            {
+                UnregisteredUserAttempt?.Invoke(author);
+                return;
+            }
+
             Console.WriteLine("Enter title:");
             string? title = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(title))
@@ -538,5 +548,10 @@ namespace CommunityNewsApp
             userDatabase.Add("test", SecurityHelper.HashPassword("password"));
         }
 
+        static void OnUnregisteredUserAttempt(string username)
+        {
+            Console.WriteLine($"\nUser '{username}' is not registered. Please register before submitting news.");
+            Thread.Sleep(2000);
+        }
     }
 }
